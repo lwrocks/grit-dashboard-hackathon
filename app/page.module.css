@@ -41,3 +41,24 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Analyst: map | panel, then two cards */
+.analystGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.cardsGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+
+@media (max-width: 900px) {
+  .analystGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

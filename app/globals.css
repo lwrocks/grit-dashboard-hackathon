@@ -16,6 +16,9 @@
   --color-rate-high: #9a3412;
   --color-rate-none: #ffffff;
 
+  /* Charts: "before" is a light neutral, "after" uses the primary teal */
+  --color-chart-before: #b9b7af;
+
   /* Type */
   --font-sans: var(--font-inter), system-ui, -apple-system, "Segoe UI", sans-serif;
   --text-xs: 0.75rem;

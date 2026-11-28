@@ -1,0 +1,252 @@
+"use client";
+
+import "maplibre-gl/dist/maplibre-gl.css";
+
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { usePathname, useRouter } from "next/navigation";
+import type { Map as MapLibreMap, Marker } from "maplibre-gl";
+
+import type { MapFacility } from "@/lib/aggregate.ts";
+import type { Tier2Only } from "@/lib/tier2Only.ts";
+import { FACILITY_TYPE_LABELS, FAILURE_LABELS, PROVINCE_LABELS } from "@/lib/labels.ts";
+import { Count, countText } from "./Count";
+import { LEVEL_TEXT } from "./levels";
+import styles from "./FacilityMap.module.css";
+
+/** Free, keyless vector tiles from OpenFreeMap (OpenStreetMap data). */
+const STYLE_URL = "https://tiles.openfreemap.org/styles/positron";
+
+/** Copied into public/ by scripts/copy-map-worker.ts before dev and build. */
+const WORKER_URL = "/maplibre/maplibre-gl-worker.mjs";
+
+const SOUTH_AFRICA: [[number, number], [number, number]] = [
+  [16.3, -35.0],
+  [33.0, -22.0],
+];
+
+/**
+ * Facility points are rounded town centres, so zooming further would suggest
+ * a precision the data does not have.
+ */
+const MAX_ZOOM = 9;
+const FACILITY_ZOOM = 8;
+
+interface Props {
+  facilities: Tier2Only<MapFacility>[];
+  selectedId: string | null;
+}
+
+function diameter(f: Tier2Only<MapFacility>): number {
+  const r = f.stats.reports;
+  if (r === "<5") return 16;
+  return Math.round(18 + Math.sqrt(r) * 4.5);
+}
+
+function prefersReducedMotion(): boolean {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+export function FacilityMap({ facilities, selectedId }: Props) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const mapRef = useRef<MapLibreMap | null>(null);
+  const [markerEls, setMarkerEls] = useState<Map<string, HTMLElement> | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [mapError, setMapError] = useState(false);
+
+  // Only facilities with at least one report in the period are drawn.
+  // Bigger circles first, so smaller ones sit on top and stay clickable.
+  const visible = facilities
+    .filter((f) => f.stats.reports !== 0)
+    .sort((a, b) => diameter(b) - diameter(a));
+
+  const select = (id: string | null) => {
+    router.replace(id ? `${pathname}?facility=${id}` : pathname, { scroll: false });
+  };
+
+  // Create the map once.
+  useEffect(() => {
+    let cancelled = false;
+    const markers: Marker[] = [];
+
+    (async () => {
+      const maplibre = await import("maplibre-gl");
+      if (cancelled || !containerRef.current) return;
+      maplibre.setWorkerUrl(WORKER_URL);
+
+      const map = new maplibre.Map({
+        container: containerRef.current,
+        style: STYLE_URL,
+        bounds: SOUTH_AFRICA,
+        fitBoundsOptions: { padding: 24 },
+        maxZoom: MAX_ZOOM,
+        minZoom: 3.5,
+        maxBounds: [
+          [5, -45],
+          [45, -12],
+        ],
+        attributionControl: false,
+        dragRotate: false,
+        pitchWithRotate: false,
+        touchPitch: false,
+      });
+      map.touchZoomRotate.disableRotation();
+      map.keyboard.disableRotation();
+      map.addControl(new maplibre.AttributionControl({ compact: true }), "bottom-right");
+      // If the base map never loads (offline, tiles blocked), say so. Markers still work.
+      let loaded = false;
+      map.once("load", () => {
+        loaded = true;
+      });
+      map.on("error", () => {
+        if (!loaded) setMapError(true);
+      });
+      // Markers slide out from under a still cursor when the camera moves, and the
+      // browser never fires mouseleave. Close the tooltip so it never goes stale.
+      map.on("movestart", () => setActiveId(null));
+      mapRef.current = map;
+
+      const els = new Map<string, HTMLElement>();
+      // Added biggest first: later markers sit on top, so small circles stay clickable.
+      for (const f of visible) {
+        const el = document.createElement("div");
+        el.className = styles.markerHost ?? "";
+        markers.push(new maplibre.Marker({ element: el, anchor: "center" }).setLngLat([f.site.lng, f.site.lat]).addTo(map));
+        els.set(f.site.id, el);
+      }
+      setMarkerEls(els);
+    })();
+
+    return () => {
+      cancelled = true;
+      markers.forEach((m) => m.remove());
+      mapRef.current?.remove();
+      mapRef.current = null;
+    };
+    // Facilities are fixed for the page's lifetime, so the map is built once.
+  }, []);
+
+  // Move the camera when the selection changes.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !markerEls) return;
+    const f = facilities.find((x) => x.site.id === selectedId);
+    const animate = !prefersReducedMotion();
+    if (f) {
+      map.flyTo({ center: [f.site.lng, f.site.lat], zoom: Math.max(map.getZoom(), FACILITY_ZOOM), animate });
+    } else {
+      map.fitBounds(SOUTH_AFRICA, { padding: 24, animate });
+    }
+  }, [selectedId, markerEls, facilities]);
+
+  // Keep the hovered or focused marker above its neighbours.
+  useEffect(() => {
+    if (!markerEls) return;
+    markerEls.forEach((el, id) => {
+      el.style.zIndex = id === activeId ? "3" : id === selectedId ? "2" : "1";
+    });
+  }, [activeId, selectedId, markerEls]);
+
+  const zoomBy = (delta: number) => {
+    const map = mapRef.current;
+    if (!map) return;
+    map.easeTo({ zoom: map.getZoom() + delta, animate: !prefersReducedMotion() });
+  };
+
+  return (
+    <section className={styles.wrap} aria-labelledby="map-heading">
+      <div className={styles.head}>
+        <h2 id="map-heading" className={styles.heading}>
+          Facilities with reported failures
+        </h2>
+        <p className={styles.hint}>Select a circle to see details. Use Tab to move between facilities.</p>
+      </div>
+
+      <div className={styles.frame}>
+        <div ref={containerRef} className={styles.map} aria-hidden={mapError ? true : undefined} />
+
+        {mapError && (
+          <p className={styles.error} role="status">
+            The base map could not load. Facilities are still listed in the panel.
+          </p>
+        )}
+
+        <div className={styles.zoom} role="group" aria-label="Map zoom">
+          <button type="button" className={styles.zoomButton} onClick={() => zoomBy(1)} aria-label="Zoom in">
+            <span aria-hidden="true">+</span>
+          </button>
+          <button type="button" className={styles.zoomButton} onClick={() => zoomBy(-1)} aria-label="Zoom out">
+            <span aria-hidden="true">&#8722;</span>
+          </button>
+        </div>
+
+        {selectedId && (
+          <button type="button" className={styles.reset} onClick={() => select(null)}>
+            Show all of South Africa
+          </button>
+        )}
+      </div>
+
+      {markerEls &&
+        visible.map((f) => {
+          const el = markerEls.get(f.site.id);
+          if (!el) return null;
+          const d = diameter(f);
+          const isSelected = f.site.id === selectedId;
+          const isActive = f.site.id === activeId;
+          const type = FACILITY_TYPE_LABELS[f.site.type];
+          const province = PROVINCE_LABELS[f.site.province];
+          const label = `${f.site.name}, ${type.one}, ${province}. ${countText(f.stats.reports)} reports. Failure level: ${LEVEL_TEXT[f.level]}.`;
+          return createPortal(
+            <>
+              <button
+                type="button"
+                className={styles.marker}
+                style={{ width: Math.max(44, d), height: Math.max(44, d) }}
+                aria-label={label}
+                aria-pressed={isSelected}
+                onClick={() => select(f.site.id)}
+                onMouseEnter={() => setActiveId(f.site.id)}
+                onMouseLeave={() => setActiveId((id) => (id === f.site.id ? null : id))}
+                onFocus={() => setActiveId(f.site.id)}
+                onBlur={() => setActiveId((id) => (id === f.site.id ? null : id))}
+              >
+                <span
+                  className={styles.dot}
+                  data-level={f.level}
+                  data-selected={isSelected || undefined}
+                  style={{ width: d, height: d }}
+                  aria-hidden="true"
+                >
+                  {d >= 30 && <Count value={f.stats.reports} />}
+                </span>
+              </button>
+              {isActive && (
+                <div className={styles.tooltip} role="tooltip">
+                  <strong className={styles.tipName}>{f.site.name}</strong>
+                  <span className={styles.tipMeta}>
+                    {type.one} · {province}
+                  </span>
+                  <span>
+                    <Count value={f.stats.reports} /> reports
+                    {f.topIssue && <> · most common: {FAILURE_LABELS[f.topIssue]}</>}
+                  </span>
+                  <span>
+                    Failure level: <strong>{LEVEL_TEXT[f.level]}</strong>
+                    {f.stats.failureIndex !== null && (
+                      <> ({f.stats.failureIndex.toFixed(1)} times a typical {type.one.toLowerCase()})</>
+                    )}
+                  </span>
+                  {!isSelected && <span className={styles.tipCta}>Select for details</span>}
+                </div>
+              )}
+            </>,
+            el,
+            f.site.id,
+          );
+        })}
+    </section>
+  );
+}

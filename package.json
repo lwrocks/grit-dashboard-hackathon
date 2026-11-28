@@ -12,6 +12,7 @@
     "prebuild": "node scripts/copy-map-worker.ts",
     "build": "next build",
     "start": "next start",
+    "demo": "npm run build && next start",
     "typecheck": "tsc --noEmit && node scripts/check-boundaries.ts",
     "seed": "node scripts/seed.ts"
   },

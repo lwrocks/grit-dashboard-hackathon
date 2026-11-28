@@ -347,19 +347,6 @@ const QUOTES: Record<FailureType, string[]> = {
   other: ["They did not help me and did not tell me where to go."],
 };
 
-const SUMMARIES: Record<FailureType, string> = {
-  told_to_return_later: "Survivor was told to come back another day instead of being helped.",
-  refused_to_open_docket: "Survivor asked to open a case and was refused.",
-  no_forensic_kit_or_examiner: "No forensic kit or examiner was available.",
-  refused_pep_or_arv: "Survivor asked for PEP or ARVs and was refused.",
-  refused_maternal_care: "Survivor was refused pregnancy care.",
-  refused_due_to_documents_or_nationality: "Survivor was refused help because of documents or nationality.",
-  victim_blaming_or_disbelief: "Staff blamed the survivor or did not believe them.",
-  no_interpreter_or_accessibility: "No interpreter or access support was available.",
-  privacy_breach: "The case was discussed where others could hear.",
-  asked_for_payment: "Survivor was asked to pay for a free service.",
-  other: "Survivor was not helped and not referred.",
-};
 
 const LANGUAGE_NAMES: Record<Language, string> = {
   en: "English", zu: "isiZulu", xh: "isiXhosa", af: "Afrikaans", st: "Sesotho",
@@ -489,7 +476,8 @@ function buildReport({ receivedAt, facility, facilityType, seed }: ReportInput):
     originalText: language === "en" ? quote : `[Synthetic sample. Original message in ${LANGUAGE_NAMES[language]}.]`,
     ...(language === "en" ? {} : { translatedText: quote }),
     ...(channel === "voice_note" ? { originalAudioRef: `blob://demo/encrypted/${intBetween(10000, 99999)}` } : {}),
-    ...(consent.anonymisedQuote ? { redactedSummary: SUMMARIES[primary] } : {}),
+    // Synthetic quotes contain no personal details, so the redacted excerpt is the quote itself.
+    ...(consent.anonymisedQuote ? { redactedSummary: quote } : {}),
     ...(nationalityGroup ? { nationalityGroup } : {}),
     consent,
     ...(contactMe
@@ -565,7 +553,6 @@ function urgent(
 ): RawReport {
   const facility = FACILITY_BY_ID.get(facilityId);
   if (!facility) throw new Error(`Unknown facility ${facilityId}`);
-  const primary = partial.failureTypes[0] ?? "other";
   return {
     id,
     receivedAt: hoursAgo(partial.receivedHoursAgo),
@@ -580,7 +567,7 @@ function urgent(
     originalText:
       partial.language === "en" ? partial.quote : `[Synthetic sample. Original message in ${LANGUAGE_NAMES[partial.language]}.]`,
     ...(partial.language === "en" ? {} : { translatedText: partial.quote }),
-    redactedSummary: SUMMARIES[primary],
+    redactedSummary: partial.quote,
     ...(partial.nationalityGroup ? { nationalityGroup: partial.nationalityGroup } : {}),
     consent: { aggregateStats: true, contactMe: true, litigationUse: true, anonymisedQuote: true },
     contact: { method: "whatsapp", handle: fakeHandle(handleCounter++), safeToCallTimes: "after 6pm" },

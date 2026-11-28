@@ -152,6 +152,10 @@
   border: 2px dashed var(--color-muted);
 }
 
+.dot[data-dim] {
+  opacity: 0.35;
+}
+
 .marker:hover .dot {
   transform: scale(1.08);
   box-shadow: 0 0 0 2px var(--color-panel), 0 0 0 4px var(--color-ink);

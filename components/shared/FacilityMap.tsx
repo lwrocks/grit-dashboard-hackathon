@@ -8,6 +8,7 @@ import { usePathname, useRouter } from "next/navigation";
 import type { Map as MapLibreMap, Marker } from "maplibre-gl";
 
 import type { MapFacility } from "@/lib/aggregate.ts";
+import type { Province } from "@/lib/schema.ts";
 import type { Tier2Only } from "@/lib/tier2Only.ts";
 import { FACILITY_TYPE_LABELS, FAILURE_LABELS, PROVINCE_LABELS } from "@/lib/labels.ts";
 import { Count, countText } from "./Count";
@@ -35,6 +36,8 @@ const FACILITY_ZOOM = 8;
 interface Props {
   facilities: Tier2Only<MapFacility>[];
   selectedId: string | null;
+  /** When set, the map fits this province and dims facilities elsewhere. */
+  province: Province | null;
 }
 
 function diameter(f: Tier2Only<MapFacility>): number {
@@ -47,7 +50,7 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-export function FacilityMap({ facilities, selectedId }: Props) {
+export function FacilityMap({ facilities, selectedId, province }: Props) {
   const router = useRouter();
   const pathname = usePathname();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -128,7 +131,7 @@ export function FacilityMap({ facilities, selectedId }: Props) {
     // Facilities are fixed for the page's lifetime, so the map is built once.
   }, []);
 
-  // Move the camera when the selection changes.
+  // Move the camera when the selection or province changes.
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !markerEls) return;
@@ -136,10 +139,23 @@ export function FacilityMap({ facilities, selectedId }: Props) {
     const animate = !prefersReducedMotion();
     if (f) {
       map.flyTo({ center: [f.site.lng, f.site.lat], zoom: Math.max(map.getZoom(), FACILITY_ZOOM), animate });
+      return;
+    }
+    const here = province ? facilities.filter((x) => x.site.province === province) : [];
+    if (here.length > 0) {
+      const lngs = here.map((x) => x.site.lng);
+      const lats = here.map((x) => x.site.lat);
+      map.fitBounds(
+        [
+          [Math.min(...lngs), Math.min(...lats)],
+          [Math.max(...lngs), Math.max(...lats)],
+        ],
+        { padding: 120, maxZoom: 7.5, animate },
+      );
     } else {
       map.fitBounds(SOUTH_AFRICA, { padding: 24, animate });
     }
-  }, [selectedId, markerEls, facilities]);
+  }, [selectedId, province, markerEls, facilities]);
 
   // Keep the hovered or focused marker above its neighbours.
   useEffect(() => {
@@ -182,7 +198,7 @@ export function FacilityMap({ facilities, selectedId }: Props) {
           </button>
         </div>
 
-        {selectedId && (
+        {(selectedId || province) && (
           <button type="button" className={styles.reset} onClick={() => select(null)}>
             Show all of South Africa
           </button>
@@ -197,8 +213,8 @@ export function FacilityMap({ facilities, selectedId }: Props) {
           const isSelected = f.site.id === selectedId;
           const isActive = f.site.id === activeId;
           const type = FACILITY_TYPE_LABELS[f.site.type];
-          const province = PROVINCE_LABELS[f.site.province];
-          const label = `${f.site.name}, ${type.one}, ${province}. ${countText(f.stats.reports)} reports. Failure level: ${LEVEL_TEXT[f.level]}.`;
+          const provinceName = PROVINCE_LABELS[f.site.province];
+          const label = `${f.site.name}, ${type.one}, ${provinceName}. ${countText(f.stats.reports)} reports. Failure level: ${LEVEL_TEXT[f.level]}.`;
           return createPortal(
             <>
               <button
@@ -217,6 +233,7 @@ export function FacilityMap({ facilities, selectedId }: Props) {
                   className={styles.dot}
                   data-level={f.level}
                   data-selected={isSelected || undefined}
+                  data-dim={(province && f.site.province !== province) || undefined}
                   style={{ width: d, height: d }}
                   aria-hidden="true"
                 >
@@ -227,7 +244,7 @@ export function FacilityMap({ facilities, selectedId }: Props) {
                 <div className={styles.tooltip} role="tooltip">
                   <strong className={styles.tipName}>{f.site.name}</strong>
                   <span className={styles.tipMeta}>
-                    {type.one} · {province}
+                    {type.one} · {provinceName}
                   </span>
                   <span>
                     <Count value={f.stats.reports} /> reports

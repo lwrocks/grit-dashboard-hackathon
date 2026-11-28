@@ -1,4 +1,4 @@
-import type { FacilityType, FailureType, Province } from "./schema.ts";
+import type { Channel, FacilityType, FailureType, Language, NextStep, Province } from "./schema.ts";
 
 /** Plain-language labels for the UI. Enums stay as the schema defines them. */
 
@@ -37,4 +37,38 @@ export const FAILURE_LABELS: Record<FailureType, string> = {
   privacy_breach: "Privacy not kept",
   asked_for_payment: "Asked to pay",
   other: "Something else",
+};
+
+export const NEXT_STEP_LABELS: Record<NextStep, string> = {
+  forensic_exam: "forensic exam",
+  pep_or_medical_care: "PEP or medical care",
+  open_a_case: "open a case",
+  talk_to_someone: "talk to someone",
+  legal_help: "legal help",
+  make_a_complaint: "make a complaint",
+  just_record_it: "just record it",
+};
+
+export const CHANNEL_LABELS: Record<Channel, string> = {
+  whatsapp: "WhatsApp",
+  ussd: "USSD",
+  voice_note: "Voice note",
+  zuzi: "Zuzi",
+  assisted: "Assisted by GRIT",
+};
+
+export const LANGUAGE_LABELS: Record<Language, string> = {
+  en: "English",
+  zu: "isiZulu",
+  xh: "isiXhosa",
+  af: "Afrikaans",
+  st: "Sesotho",
+  tn: "Setswana",
+  nso: "Sepedi",
+  ts: "Xitsonga",
+  ss: "siSwati",
+  ve: "Tshivenda",
+  nr: "isiNdebele",
+  sasl: "South African Sign Language",
+  other: "another language",
 };
